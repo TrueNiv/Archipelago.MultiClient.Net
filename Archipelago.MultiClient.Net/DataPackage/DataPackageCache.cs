@@ -41,9 +41,17 @@ namespace Archipelago.MultiClient.Net.DataPackage
 					var invalidated = GetCacheInvalidatedGamesByChecksum(roomInfoPacket);
 					if (invalidated.Any())
                     {
-                        socket.SendMultiplePackets(
-                            invalidated.Select(game => new GetDataPackagePacket { Games = new[] { game } }).ToArray()
-                        );
+                        var packets = invalidated.Select(game => new GetDataPackagePacket { Games = new[] { game } }).ToArray();
+#if NET35
+                        socket.SendMultiplePackets(packets);
+#else
+                        // Fire-and-forget: this runs inside the PacketReceived dispatch chain, so a
+                        // blocking send here (the sync SendMultiplePackets) would, on runtimes where
+                        // Task.Wait() throws PlatformNotSupportedException instead of just blocking
+                        // (e.g. this library's browser/WASM transport), abort the dispatch chain and
+                        // prevent any handlers registered after this one from ever seeing this packet.
+                        _ = socket.SendMultiplePacketsAsync(packets);
+#endif
                     }
                     break;
                 case DataPackagePacket packagePacket:

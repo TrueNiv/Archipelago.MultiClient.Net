@@ -1,4 +1,4 @@
-﻿#if NET45 || NETSTANDARD2_0 || NET6_0
+﻿#if NET45 || NETSTANDARD2_0 || NET6_0 || NET8_0
 using Archipelago.MultiClient.Net.Extensions;
 using System;
 using System.Collections.Generic;
@@ -34,8 +34,12 @@ namespace Archipelago.MultiClient.Net.Helpers
         {
 	        var clientWebSocket = new ClientWebSocket();
 
-#if NET6_0
-			clientWebSocket.Options.DangerousDeflateOptions = new WebSocketDeflateOptions();
+#if NET6_0 || NET8_0
+			// ClientWebSocketOptions.DangerousDeflateOptions is marked [UnsupportedOSPlatform("browser")]
+			// and throws PlatformNotSupportedException under Blazor WebAssembly, where the browser's
+			// native WebSocket handles compression negotiation itself and exposes no such knob.
+			if (!OperatingSystem.IsBrowser())
+				clientWebSocket.Options.DangerousDeflateOptions = new WebSocketDeflateOptions();
 #endif
 
 	        return clientWebSocket;
@@ -71,7 +75,6 @@ namespace Archipelago.MultiClient.Net.Helpers
 				var errors = new List<Exception>(0);
 				try
 				{
-
 					await Socket.ConnectAsync(uri.AsWss(), CancellationToken.None);
 
 					if (Socket.State == WebSocketState.Open)

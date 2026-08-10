@@ -219,23 +219,37 @@ namespace Archipelago.MultiClient.Net
         {
             roomInfoPacketTask = new TaskCompletionSource<RoomInfoPacket>();
 
-            Task.Factory.StartNew(() =>
-            {
-                try
-                {
-                    var task = Socket.ConnectAsync();
-                    task.Wait(TimeSpan.FromSeconds(ArchipelagoConnectionTimeoutInSeconds));
-
-					if (!task.IsCompleted)
-                        roomInfoPacketTask.TrySetCanceled();
-                }
-                catch (AggregateException)
-                {
-                    roomInfoPacketTask.TrySetCanceled();
-                }
-            });
+            // Deliberately avoids Task.Wait()/.Result here (and avoids Task.Factory.StartNew, which
+            // would just re-queue this work onto the same single thread on WASM anyway): blocking the
+            // calling thread while it waits for the connect task to complete would, on single-threaded
+            // WASM builds, prevent that same thread from ever running the continuation that completes
+            // the connect task, deadlocking permanently instead of timing out.
+            _ = RunConnectWithTimeout();
 
             return roomInfoPacketTask.Task;
+        }
+
+        async Task RunConnectWithTimeout()
+        {
+            try
+            {
+                var connectTask = Socket.ConnectAsync();
+                var timeoutTask = Task.Delay(TimeSpan.FromSeconds(ArchipelagoConnectionTimeoutInSeconds));
+
+                var firstCompletedTask = await Task.WhenAny(connectTask, timeoutTask);
+
+                if (firstCompletedTask != connectTask)
+                {
+                    roomInfoPacketTask.TrySetCanceled();
+                    return;
+                }
+
+                await connectTask;
+            }
+            catch (Exception)
+            {
+                roomInfoPacketTask.TrySetCanceled();
+            }
         }
 
 	    /// <inheritdoc/>
@@ -254,7 +268,9 @@ namespace Archipelago.MultiClient.Net
 
             try
             {
-	            Socket.SendPacket(BuildConnectPacket(name, password, version, requestSlotData));
+	            // Not Socket.SendPacket (sync): that blocks internally via Task.Wait(), which on the
+	            // browser transport throws PlatformNotSupportedException rather than just blocking.
+	            _ = Socket.SendPacketAsync(BuildConnectPacket(name, password, version, requestSlotData));
             }
             catch (ArchipelagoSocketClosedException)
             {

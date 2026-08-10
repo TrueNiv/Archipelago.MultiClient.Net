@@ -1,4 +1,4 @@
-﻿#if NET45 || NETSTANDARD2_0 || NET6_0
+﻿#if NET45 || NETSTANDARD2_0 || NET6_0 || NET8_0
 using Archipelago.MultiClient.Net.Converters;
 using Archipelago.MultiClient.Net.Exceptions;
 using Newtonsoft.Json;
@@ -245,9 +245,11 @@ namespace Archipelago.MultiClient.Net.Helpers
             var packetList = new List<ArchipelagoPacketBase>();
             var tasks = new List<TaskCompletionSource<bool>>();
 
-            var firstPacketTuple = sendQueue.Take();
-            packetList.Add(firstPacketTuple.Item1);
-            tasks.Add(firstPacketTuple.Item2);
+            // Deliberately uses TryTake in a loop instead of the blocking Take(): a synchronous
+            // blocking wait here would freeze the single UI thread on single-threaded WASM builds
+            // (Blazor WebAssembly without WasmEnableThreads), since nothing else could run to ever
+            // populate the queue or service the browser's WebSocket callbacks. SendLoop's existing
+            // Task.Delay(20) between iterations already provides the polling cadence.
             while (sendQueue.TryTake(out var packetTuple))
             {
                 packetList.Add(packetTuple.Item1);

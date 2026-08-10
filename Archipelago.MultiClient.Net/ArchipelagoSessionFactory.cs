@@ -2,6 +2,10 @@
 using Archipelago.MultiClient.Net.Helpers;
 using System;
 
+#if NET8_0
+using System.Threading.Tasks;
+#endif
+
 namespace Archipelago.MultiClient.Net
 {
 	/// <summary>
@@ -9,6 +13,18 @@ namespace Archipelago.MultiClient.Net
 	/// </summary>
 	public static class ArchipelagoSessionFactory
     {
+#if NET8_0
+        /// <summary>
+        ///     Pre-loads the browser WebSocket transport's JS module (a no-op outside the browser).
+        ///     Optional, but calling this once during application startup - before any CreateSession/
+        ///     ConnectAsync call - avoids a known JSHost.ImportAsync hang that can occur when the
+        ///     import is instead triggered lazily from deep inside a later async call chain (e.g. a
+        ///     button click handler) rather than from the app's top-level startup path.
+        /// </summary>
+        public static Task WarmUpBrowserTransportAsync() =>
+            OperatingSystem.IsBrowser() ? BrowserWebSocketInterop.EnsureLoadedAsync() : Task.CompletedTask;
+#endif
+
         /// <summary>
         ///     Creates an <see cref="ArchipelagoSession"/> object which facilitates all communication to the Archipelago server.
         /// </summary>
@@ -17,7 +33,7 @@ namespace Archipelago.MultiClient.Net
         /// </param>
         public static ArchipelagoSession CreateSession(Uri uri)
         {
-            var socket = new ArchipelagoSocketHelper(uri);
+            var socket = CreateSocket(uri);
             var dataPackageCache = new DataPackageCache(socket);
             var connectionInfo = new ConnectionInfoHelper(socket);
             var players = new PlayerHelper(socket, connectionInfo);
@@ -30,6 +46,18 @@ namespace Archipelago.MultiClient.Net
             var createHints = new HintsHelper(socket, players, locations, roomState, dataStorage);
 
             return new ArchipelagoSession(socket, items, locations, players, roomState, connectionInfo, dataStorage, messageLog, createHints);
+        }
+
+        static IArchipelagoSocketHelper CreateSocket(Uri uri)
+        {
+#if NET8_0
+            // ClientWebSocket.ConnectAsync hangs indefinitely under single-threaded Blazor
+            // WebAssembly (see Helpers/BrowserWebSocketInterop.cs), so the browser needs its own
+            // transport backed by the browser's native WebSocket via JS interop instead.
+            if (OperatingSystem.IsBrowser())
+                return new Helpers.BrowserArchipelagoSocketHelper(uri);
+#endif
+            return new ArchipelagoSocketHelper(uri);
         }
 
 		/// <summary>

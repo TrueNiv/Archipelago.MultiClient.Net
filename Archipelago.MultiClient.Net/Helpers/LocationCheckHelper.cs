@@ -389,17 +389,17 @@ namespace Archipelago.MultiClient.Net.Helpers
 		}
 #else
 	    /// <inheritdoc/>
-		public Task CompleteLocationChecksAsync(params long[] ids)
+		public async Task CompleteLocationChecksAsync(params long[] ids)
 		{
-			// ReSharper disable once ArrangeMethodOrOperatorBody
-			return Task.Factory.StartNew(async () =>
-			{
-				CheckLocations(ids);
+			// Note: previously wrapped this in Task.Factory.StartNew(async () => ...), whose returned
+			// Task<Task> completed as soon as the outer delegate hit its first await - i.e. essentially
+			// immediately - rather than when the send actually completed, so callers awaiting it weren't
+			// really waiting for anything, and exceptions from the send were never observed by them.
+			CheckLocations(ids);
 
-				var packet = GetLocationChecksPacket();
-				if (packet.Locations.Any())
-					await socket.SendPacketAsync(packet);
-			});
+			var packet = GetLocationChecksPacket();
+			if (packet.Locations.Any())
+				await socket.SendPacketAsync(packet);
 		}
 #endif
 

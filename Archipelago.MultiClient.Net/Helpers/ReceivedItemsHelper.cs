@@ -157,8 +157,15 @@ namespace Archipelago.MultiClient.Net.Helpers
 
                     if (allItemsReceived.Count != receivedItemsPacket.Index)
                     {
+#if NET35
                         socket.SendPacket(new SyncPacket());
                         locationsHelper.CompleteLocationChecks();
+#else
+                        // Fire-and-forget: this runs inside the PacketReceived dispatch chain - see
+                        // the equivalent comment in DataPackageCache.Socket_PacketReceived.
+                        _ = socket.SendPacketAsync(new SyncPacket());
+                        _ = locationsHelper.CompleteLocationChecksAsync();
+#endif
                         break;
                     }
 
